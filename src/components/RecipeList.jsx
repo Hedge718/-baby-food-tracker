@@ -2,7 +2,7 @@ import React, { useState, useMemo } from 'react';
 import RecipeCard from './RecipeCard';
 import { Search } from 'lucide-react';
 
-export default function RecipeList({ recipes, inventory, fullInventory, onDeleteRecipe, onCookRecipe }) {
+export default function RecipeList({ recipes, inventory, fullInventory, onDeleteRecipe, onCookRecipe, onToggleFavorite }) {
   const [searchTerm, setSearchTerm] = useState('');
 
   const recipesWithCookability = useMemo(() => {
@@ -43,6 +43,7 @@ export default function RecipeList({ recipes, inventory, fullInventory, onDelete
               fullInventory={fullInventory}
               onDelete={onDeleteRecipe}
               onCook={onCookRecipe}
+              onToggleFavorite={onToggleFavorite}
             />
           ))}
         </div>

@@ -3,13 +3,16 @@ import React, { useState } from 'react';
 import PageHeader from '../components/PageHeader';
 import { useData } from '../context/DataContext';
 import { addItemToShoppingList, removeItemFromShoppingList } from '../firebase';
-import { Trash2, Plus } from 'lucide-react';
+import { Trash2, Plus, RefreshCw } from 'lucide-react';
 import toast from 'react-hot-toast';
 import AIShoppingRecs from '../components/AIShoppingRecs';
+import { usePullToRefresh } from '../hooks/usePullToRefresh';
 
 export default function ShoppingListPage() {
-  const { shoppingList, loading } = useData();
+  const { shoppingList, loading, refetch } = useData();
   const [newItem, setNewItem] = useState('');
+
+  const { handlers, style, indicatorStyle, isRefreshing } = usePullToRefresh(refetch || (() => {}));
 
   const handleAdd = async () => {
     const name = newItem.trim();
@@ -33,7 +36,10 @@ export default function ShoppingListPage() {
   };
 
   return (
-    <div className="space-y-8">
+    <div {...handlers} style={style} className="space-y-8 touch-pan-y">
+      <div style={indicatorStyle} className="absolute top-4 left-1/2 -translate-x-1/2">
+        <RefreshCw className={`transition-transform ${isRefreshing ? 'animate-spin' : ''}`} />
+      </div>
       <PageHeader
         title="Shopping List"
         subtitle="What to pick up next time you’re out."

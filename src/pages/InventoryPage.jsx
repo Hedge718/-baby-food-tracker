@@ -1,8 +1,10 @@
 // src/pages/InventoryPage.jsx
 import React, { useMemo, useState } from 'react';
-import { Package, CheckCircle2, Layers, EyeOff, Download } from 'lucide-react';
+import { Package, CheckCircle2, Layers, EyeOff, Download, RefreshCw } from 'lucide-react';
 import { useData } from '../context/DataContext';
+import { useInventory } from '../context/InventoryContext';
 import FoodInventoryItem from '../components/FoodInventoryItem';
+import { usePullToRefresh } from '../hooks/usePullToRefresh.js';
 
 // Simple CSV export without extra libs
 function downloadCsv(filename, rows) {
@@ -25,19 +27,19 @@ function downloadCsv(filename, rows) {
 }
 
 export default function InventoryPage() {
+  const { refetch } = useData();
   const {
-    // Use fullInventory so we can see zero-stock + hidden items when requested
     fullInventory,
     loading,
-    // item actions
     handleLogUsage,
     handleUpdateItemStatus,
     handleSetPortions,
     handleSetAging,
-    handleToggleHidden, // <-- pass this to rows so you can hide/unhide
-    handleRestock,      // optional; if undefined, restock button is hidden
-  } = useData();
+    handleToggleHidden,
+    handleRestock,
+  } = useInventory();
 
+  const { handlers, style, indicatorStyle, isRefreshing } = usePullToRefresh(refetch || (() => {}));
   const [search, setSearch] = useState('');
   const [tab, setTab] = useState('all'); // 'all' | 'in' | 'out' | 'low'
   const [showHidden, setShowHidden] = useState(false);
@@ -83,7 +85,10 @@ export default function InventoryPage() {
   };
 
   return (
-    <div className="page-wrap space-y-6">
+    <div {...handlers} style={style} className="page-wrap space-y-6 touch-pan-y">
+      <div style={indicatorStyle} className="absolute top-4 left-1/2 -translate-x-1/2">
+        <RefreshCw className={`transition-transform ${isRefreshing ? 'animate-spin' : ''}`} />
+      </div>
       {/* Header */}
       <section>
         <h2 className="text-3xl sm:text-4xl font-extrabold">Inventory</h2>

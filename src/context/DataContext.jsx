@@ -2,7 +2,6 @@ import React, { createContext, useContext, useState, useEffect, useMemo } from '
 import toast from 'react-hot-toast';
 import {
   // fetchers
-  getInventory,
   getHistory,
   getRecipes,
   getMealPlans,
@@ -23,10 +22,12 @@ import {
   addRecipe,
   deleteRecipe,
   cookRecipeInDb,
+  toggleRecipeFavorite,
   // planner
   addMealPlan,
   deleteMealPlan,
 } from '../firebase';
+import { InventoryProvider } from './InventoryContext';
 
 const DataContext = createContext();
 export const useData = () => useContext(DataContext);
@@ -42,176 +43,41 @@ const toTitleCase = (str) => {
 };
 
 export const DataProvider = ({ children }) => {
-  const [fullInventory, setFullInventory] = useState([]);
   const [history, setHistory] = useState([]);
   const [recipes, setRecipes] = useState([]);
   const [plans, setPlans] = useState([]);
   const [shoppingList, setShoppingList] = useState([]);
   const [loading, setLoading] = useState(true);
 
+  const fetchAllData = async () => {
+    setLoading(true);
+    try {
+      const [hist, rec, pl, shop] = await Promise.all([
+        getHistory(),
+        getRecipes(),
+        getMealPlans(),
+        getShoppingList(),
+      ]);
+      setHistory(hist || []);
+      setRecipes(rec || []);
+      setPlans(pl || []);
+      setShoppingList(shop || []);
+    } catch (error) {
+      console.error('Failed to fetch initial data:', error);
+      toast.error('Could not load app data. Please check your connection.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   // Initial load
   useEffect(() => {
-    async function fetchAllData() {
-      setLoading(true);
-      try {
-        const [inv, hist, rec, pl, shop] = await Promise.all([
-          getInventory(),
-          getHistory(),
-          getRecipes(),
-          getMealPlans(),
-          getShoppingList(),
-        ]);
-        setFullInventory(inv || []);
-        setHistory(hist || []);
-        setRecipes(rec || []);
-        setPlans(pl || []);
-        setShoppingList(shop || []);
-      } catch (error) {
-        console.error('Failed to fetch initial data:', error);
-        toast.error('Could not load app data. Please check your connection.');
-      } finally {
-        setLoading(false);
-      }
-    }
     fetchAllData();
   }, []);
 
-  // Derived: non-zero inventory
-  const inventory = useMemo(
-    () => (fullInventory || []).filter((item) => (item.cubesLeft ?? 0) > 0),
-    [fullInventory]
-  );
-
-  // Derived: inventory with reservations from plans
-  const inventoryWithReserved = useMemo(() => {
-    const inventoryToProcess = inventory.length > 0 ? inventory : fullInventory;
-    const reservedMap = inventoryToProcess.reduce((acc, item) => {
-      acc[item.id] = 0;
-      return acc;
-    }, {});
-
-    for (const plan of plans || []) {
-      if (plan.isRecipe) {
-        const recipeDetails = (recipes || []).find((r) => r.id === plan.itemId);
-        if (recipeDetails?.ingredients) {
-          for (const ingredient of recipeDetails.ingredients) {
-            if (Object.prototype.hasOwnProperty.call(reservedMap, ingredient.itemId)) {
-              reservedMap[ingredient.itemId] += Number(ingredient.cubesRequired || 0);
-            }
-          }
-        }
-      } else {
-        if (Object.prototype.hasOwnProperty.call(reservedMap, plan.itemId)) {
-          reservedMap[plan.itemId] += Number(plan.amount || 0);
-        }
-      }
-    }
-
-    return (inventory || []).map((item) => {
-      const reserved = reservedMap[item.id] || 0;
-      const cubesAvailable = (item.cubesLeft ?? 0) - reserved;
-      return {
-        ...item,
-        reserved,
-        cubesAvailable,
-        hasShortfall: cubesAvailable < 0,
-      };
-    });
-  }, [inventory, fullInventory, plans, recipes]);
-
-  // ---------- Inventory ----------
-  const handleUpdateItemStatus = async (itemId, status) => {
-    setFullInventory((prev) => prev.map((i) => (i.id === itemId ? { ...i, status } : i)));
-    try {
-      await updateInventoryItemStatus(itemId, status);
-      toast.success('Status updated!');
-    } catch (err) {
-      toast.error('Failed to update status.');
-    }
-  };
-
-  // New: set portions quickly
-  const handleSetPortions = async (itemId, newCubesLeft) => {
-    const n = Math.max(0, Number(newCubesLeft || 0));
-    setFullInventory((prev) => prev.map((i) => (i.id === itemId ? { ...i, cubesLeft: n } : i)));
-    try {
-      await updateExistingInventoryItem(itemId, n);
-      toast.success('Portions updated');
-    } catch (err) {
-      toast.error('Failed to update portions.');
-    }
-  };
-
-  // New: set/adjust "Made On" date (YYYY-MM-DD)
-  const handleSetAging = async (itemId, ymd) => {
-    try {
-      await updateInventoryMadeOn(itemId, ymd);
-      setFullInventory((prev) =>
-        prev.map((i) => (i.id === itemId ? { ...i, madeOn: new Date(`${ymd}T00:00:00`) } : i))
-      );
-      toast.success('Date updated');
-    } catch (err) {
-      toast.error('Failed to update date.');
-    }
-  };
-
-  // New: hide/unhide
-  const handleToggleHidden = async (itemId, hidden) => {
-    setFullInventory((prev) => prev.map((i) => (i.id === itemId ? { ...i, hidden: !!hidden } : i)));
-    try {
-      await setInventoryHidden(itemId, hidden);
-      toast.success(hidden ? 'Item hidden' : 'Item unhidden');
-    } catch (err) {
-      toast.error('Failed to change visibility.');
-    }
-  };
-
-  // Updated: add food — let Firestore do merge-by-name and accept madeOn
-  const handleAddFood = async (newItemData) => {
-    if (newItemData?.isForShoppingList) {
-      await handleAddToShoppingList(newItemData.name);
-      return;
-    }
-    const name = toTitleCase(String(newItemData?.name || '').trim());
-    if (!name) return;
-
-    const toastId = toast.loading('Checking inventory...');
-    try {
-      // Use addNewInventoryItem so it can merge by normalized name and accept madeOn
-      await addNewInventoryItem({
-        name,
-        cubesLeft: Number(newItemData?.cubesLeft || 0),
-        status: newItemData?.status || 'Frozen',
-        madeOn: newItemData?.madeOn, // may be undefined or "YYYY-MM-DD"
-      });
-      const fresh = await getInventory();
-      setFullInventory(fresh || []);
-      toast.success(`"${name}" added!`, { id: toastId });
-    } catch (err) {
-      console.error('Failed to add food:', err);
-      toast.error('Failed to add item.', { id: toastId });
-    }
-  };
-
-  const handleLogUsage = async (item, amountUsed, isTrash) => {
-    const newCubesLeft = Math.max(0, Number(item.cubesLeft || 0) - Number(amountUsed || 0));
-    const toastId = toast.loading('Saving usage...');
-    try {
-      const newHistoryEntry = await logUsageAndUpdateInventory(item, newCubesLeft, amountUsed, isTrash);
-
-      setFullInventory((prev) => prev.map((i) => (i.id === item.id ? { ...i, cubesLeft: newCubesLeft } : i)));
-      setHistory((prev) => [newHistoryEntry, ...prev]);
-
-      if (newCubesLeft <= 0) {
-        await handleAddToShoppingList(item.name, false);
-        toast.success(`Usage logged! "${item.name}" was added to your shopping list.`, { id: toastId });
-      } else {
-        toast.success('Usage logged!', { id: toastId });
-      }
-    } catch (err) {
-      console.error('Failed to log usage:', err);
-      toast.error('Failed to save usage.', { id: toastId });
-    }
+  const refetch = async () => {
+    await fetchAllData();
+    toast.success('Data refreshed!');
   };
 
   // ---------- Shopping List ----------
@@ -284,6 +150,20 @@ export const DataProvider = ({ children }) => {
     }
   };
 
+  const handleToggleFavoriteRecipe = async (recipeId) => {
+    const original = [...recipes];
+    setRecipes(prev => prev.map(r =>
+      r.id === recipeId ? { ...r, isFavorite: !r.isFavorite } : r
+    ));
+    try {
+      const recipe = original.find(r => r.id === recipeId);
+      await toggleRecipeFavorite(recipeId, !recipe.isFavorite);
+    } catch (err) {
+      toast.error('Failed to update favorite status.');
+      setRecipes(original);
+    }
+  };
+
   const handleCookRecipe = async (recipe) => {
     const toastId = toast.loading(`Cooking ${recipe?.name || 'recipe'}...`);
     try {
@@ -329,25 +209,15 @@ export const DataProvider = ({ children }) => {
 
   const value = {
     // data
-    inventory: inventoryWithReserved,
-    fullInventory,
     history,
     recipes,
     plans,
     shoppingList,
     loading,
+    refetch,
 
     // exposed setters (you had these)
-    setFullInventory,
     setHistory,
-
-    // inventory ops
-    handleAddFood,
-    handleLogUsage,
-    handleUpdateItemStatus,
-    handleSetPortions,  // NEW
-    handleSetAging,     // NEW
-    handleToggleHidden, // NEW
 
     // shopping list
     handleAddToShoppingList,
@@ -360,11 +230,16 @@ export const DataProvider = ({ children }) => {
     handleAddRecipe,
     handleDeleteRecipe,
     handleCookRecipe,
+    handleToggleFavoriteRecipe,
 
     // planner
     handleAddPlan,
     handleDeletePlan,
   };
 
-  return <DataContext.Provider value={value}>{!loading && children}</DataContext.Provider>;
+  return (
+    <DataContext.Provider value={value}>
+      <InventoryProvider>{!loading && children}</InventoryProvider>
+    </DataContext.Provider>
+  );
 };

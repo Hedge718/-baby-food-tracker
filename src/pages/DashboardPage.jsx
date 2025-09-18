@@ -1,22 +1,30 @@
 import React from 'react';
 import { useData } from '../context/DataContext';
+import { useInventory } from '../context/InventoryContext';
 import InventoryForm from '../components/InventoryForm';
 import FeedingHistory from '../components/FeedingHistory';
 import InventoryQuickList from "../components/InventoryQuickList.jsx";
 import PageHeader from "../components/PageHeader";
+import { usePullToRefresh } from '../hooks/usePullToRefresh.js';
+import { RefreshCw } from 'lucide-react';
 
 
 export default function DashboardPage() {
   const {
     loading,
-    handleAddFood,
     history,
     handleDeleteHistoryItem,
+    refetch,
   } = useData();
+  const { handleAddFood } = useInventory();
+
+  const { handlers, style, indicatorStyle, isRefreshing } = usePullToRefresh(refetch || (() => {}));
 
   return (
-    <div className="space-y-10">
-      
+    <div {...handlers} style={style} className="space-y-10 touch-pan-y">
+      <div style={indicatorStyle} className="absolute top-4 left-1/2 -translate-x-1/2">
+        <RefreshCw className={`transition-transform ${isRefreshing ? 'animate-spin' : ''}`} />
+      </div>
       <PageHeader
   title="Dashboard"
   subtitle="Quick actions and a snapshot of recent feedings."

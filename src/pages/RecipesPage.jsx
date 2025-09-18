@@ -1,8 +1,8 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useData } from '../context/DataContext';
 import RecipeForm from '../components/RecipeForm';
 import RecipeList from '../components/RecipeList';
-import { Inbox } from 'lucide-react';
+import { Inbox, Star } from 'lucide-react';
 import PageHeader from "../components/PageHeader";
 
 const EmptyState = ({ message, details }) => (
@@ -14,14 +14,38 @@ const EmptyState = ({ message, details }) => (
 );
 
 export default function RecipesPage() {
-    const { recipes, loading, handleAddRecipe, handleDeleteRecipe, handleCookRecipe, inventory, fullInventory } = useData();
+    const {
+        recipes,
+        loading,
+        handleAddRecipe,
+        handleDeleteRecipe,
+        handleCookRecipe,
+        inventory,
+        fullInventory,
+        handleToggleFavoriteRecipe, // Assume this will be added to DataContext
+    } = useData();
     
+    const [showFavorites, setShowFavorites] = useState(false);
+
+    const filteredRecipes = showFavorites
+        ? recipes.filter(r => r.isFavorite)
+        : recipes;
+
     return (
         <div className="space-y-10">
             <PageHeader
-  title="Recipes"
-  subtitle="Create and reuse baby-friendly recipes built from your inventory."
-/>
+                title="Recipes"
+                subtitle="Create and reuse baby-friendly recipes built from your inventory."
+                right={
+                    <button
+                        onClick={() => setShowFavorites(prev => !prev)}
+                        className={`btn ${showFavorites ? 'btn-primary' : 'btn-outline'}`}
+                    >
+                        <Star size={16} fill={showFavorites ? 'currentColor' : 'none'} />
+                        {showFavorites ? 'Show All' : 'Show Favorites'}
+                    </button>
+                }
+            />
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 items-start">
                 <div className="lg:col-span-1">
                     <RecipeForm onAddRecipe={handleAddRecipe} />
@@ -29,19 +53,20 @@ export default function RecipesPage() {
                 <div className="lg:col-span-2">
                     {loading ? (
                         <div className="card text-center">Loading recipes...</div>
-                    ) : recipes.length > 0 ? (
+                    ) : filteredRecipes.length > 0 ? (
                         <RecipeList 
-                            recipes={recipes} 
+                            recipes={filteredRecipes}
                             inventory={inventory}
                             fullInventory={fullInventory}
                             onDeleteRecipe={handleDeleteRecipe}
                             onCookRecipe={handleCookRecipe}
+                            onToggleFavorite={handleToggleFavoriteRecipe}
                         />
                     ) : (
                         <div className="card">
                             <EmptyState
-                                message="No recipes yet!"
-                                details="Create your first recipe to see it here."
+                                message={showFavorites ? "No favorite recipes" : "No recipes yet!"}
+                                details={showFavorites ? "Mark some recipes as favorites to see them here." : "Create your first recipe to see it here."}
                             />
                         </div>
                     )}

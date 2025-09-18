@@ -13,6 +13,13 @@ export default function AIMealPlanner() {
   const [perMealCubes, setPerMealCubes] = useState(() => Number(localStorage.getItem('ai_perMeal') || 2));
   const [maxIngredients, setMaxIngredients] = useState(() => Number(localStorage.getItem('ai_maxIng') || 3));
   const [onlyInventory, setOnlyInventory] = useState(() => localStorage.getItem('ai_onlyInv') !== 'false');
+  const [preferences, setPreferences] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem('ai_prefs') || '{}');
+    } catch {
+      return {};
+    }
+  });
 
   const [loading, setLoading] = useState(false);
   const [results, setResults] = useState([]); // normalized results
@@ -30,7 +37,19 @@ export default function AIMealPlanner() {
     localStorage.setItem('ai_perMeal', String(perMealCubes));
     localStorage.setItem('ai_maxIng', String(maxIngredients));
     localStorage.setItem('ai_onlyInv', String(onlyInventory));
+    localStorage.setItem('ai_prefs', JSON.stringify(preferences));
   }
+
+  const handlePrefChange = (e) => {
+    const { name, value, type, checked } = e.target;
+    if (type === 'checkbox') {
+      const current = preferences[name] || [];
+      const newTextures = checked ? [...current, value] : current.filter(t => t !== value);
+      setPreferences(p => ({ ...p, [name]: newTextures }));
+    } else {
+      setPreferences(p => ({ ...p, [name]: value }));
+    }
+  };
 
   async function handleGenerate() {
     persist();
@@ -46,6 +65,10 @@ export default function AIMealPlanner() {
           maxIngredients,
           onlyInventory,
           inventory: usableInventory,
+          preferences: {
+            ...preferences,
+            allergies: (preferences.allergies || '').split(',').map(s => s.trim()).filter(Boolean),
+          },
         }),
       });
       if (!res.ok) {
@@ -55,7 +78,7 @@ export default function AIMealPlanner() {
       const data = await res.json();
 
       // Normalize a few possible response shapes:
-      // Expecting: { days: [ { date, meals: [ { mealType, items: [ {name, cubes} ], spices?: [string] } ] } ] }
+      // Expecting: { days: [ { date, meals: [ { mealType, items, spices, texture, notes } ] } ] }
       const normalized = (data?.days || data?.plan || data || []).map((d, di) => {
         const date = d?.date || new Date(Date.now() + di * 86400000).toISOString().slice(0, 10);
         const meals = (d?.meals || []).map(m => ({
@@ -65,6 +88,8 @@ export default function AIMealPlanner() {
             cubes: Number(it?.cubes || 1),
           })),
           spices: m?.spices || [],
+          texture: m?.texture || '',
+          notes: m?.notes || '',
         }));
         return { date, meals };
       });
@@ -100,63 +125,14 @@ export default function AIMealPlanner() {
 
   return (
     <section className="card space-y-4">
-      <div className="flex items-center justify-between gap-3 flex-wrap">
-        <div>
-          <h3 className="text-xl font-bold">AI Meal Suggestions</h3>
-          <p className="text-muted text-sm">
-            Generates meal ideas (inventory-first). Edit quantities in Planner after adding.
-          </p>
-        </div>
-        <div className="flex items-end gap-2">
+      <div className="space-y-4">
+        <div className="flex items-center justify-between gap-3 flex-wrap">
           <div>
-            <label className="block text-xs text-muted">Days</label>
-            <input
-              className="input w-20"
-              type="number"
-              inputMode="numeric"
-              pattern="[0-9]*"
-              min="1"
-              max="14"
-              value={days}
-              onChange={(e) => setDays(Number(e.target.value || 1))}
-            />
+            <h3 className="text-xl font-bold">AI Meal Suggestions</h3>
+            <p className="text-muted text-sm">
+              Generates meal ideas. Edit quantities in Planner after adding.
+            </p>
           </div>
-          <div>
-            <label className="block text-xs text-muted">Cubes/meal</label>
-            <input
-              className="input w-24"
-              type="number"
-              inputMode="numeric"
-              pattern="[0-9]*"
-              min="1"
-              max="6"
-              value={perMealCubes}
-              onChange={(e) => setPerMealCubes(Number(e.target.value || 1))}
-            />
-          </div>
-          <div>
-            <label className="block text-xs text-muted">Max ingredients</label>
-            <input
-              className="input w-24"
-              type="number"
-              inputMode="numeric"
-              pattern="[0-9]*"
-              min="1"
-              max="5"
-              value={maxIngredients}
-              onChange={(e) => setMaxIngredients(Number(e.target.value || 1))}
-            />
-          </div>
-          <label className="flex items-center gap-2 ml-2">
-            <input
-              type="checkbox"
-              checked={onlyInventory}
-              onChange={(e) => setOnlyInventory(e.target.checked)}
-              className="h-4 w-4"
-            />
-            <span className="text-sm">Use inventory only</span>
-          </label>
-
           <button
             type="button"
             className="btn-primary ml-2"
@@ -166,6 +142,107 @@ export default function AIMealPlanner() {
           >
             {loading ? 'Generating…' : 'Generate'}
           </button>
+        </div>
+
+        {/* Settings */}
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+          {/* Column 1: Core settings */}
+          <div className="space-y-3">
+            <h4 className="font-semibold">Options</h4>
+            <div>
+              <label className="block text-xs text-muted">Days</label>
+              <input
+                className="input w-full"
+                type="number"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                min="1"
+                max="14"
+                value={days}
+                onChange={(e) => setDays(Number(e.target.value || 1))}
+              />
+            </div>
+            <div>
+              <label className="block text-xs text-muted">Cubes/meal</label>
+              <input
+                className="input w-full"
+                type="number"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                min="1"
+                max="6"
+                value={perMealCubes}
+                onChange={(e) => setPerMealCubes(Number(e.target.value || 1))}
+              />
+            </div>
+            <div>
+              <label className="block text-xs text-muted">Max ingredients</label>
+              <input
+                className="input w-full"
+                type="number"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                min="1"
+                max="5"
+                value={maxIngredients}
+                onChange={(e) => setMaxIngredients(Number(e.target.value || 1))}
+              />
+            </div>
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={onlyInventory}
+                onChange={(e) => setOnlyInventory(e.target.checked)}
+                className="h-4 w-4"
+              />
+              <span className="text-sm">Use inventory only</span>
+            </label>
+          </div>
+
+          {/* Column 2: Preferences */}
+          <div className="space-y-3">
+            <h4 className="font-semibold">Preferences</h4>
+            <div>
+              <label className="block text-xs text-muted">Allergies (comma-separated)</label>
+              <input
+                name="allergies"
+                className="input w-full"
+                type="text"
+                value={preferences.allergies || ''}
+                onChange={handlePrefChange}
+                placeholder="e.g. peanuts, dairy"
+              />
+            </div>
+            <div>
+              <label className="block text-xs text-muted">Textures</label>
+              <div className="flex flex-wrap gap-x-4 gap-y-1 mt-1">
+                {['pureed', 'mashed', 'soft solids'].map(tex => (
+                  <label key={tex} className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      name="textures"
+                      value={tex}
+                      checked={(preferences.textures || []).includes(tex)}
+                      onChange={handlePrefChange}
+                      className="h-4 w-4"
+                    />
+                    <span className="text-sm capitalize">{tex}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs text-muted">Other notes or preferences</label>
+              <textarea
+                name="notes"
+                className="input w-full"
+                rows="3"
+                value={preferences.notes || ''}
+                onChange={handlePrefChange}
+                placeholder="e.g. Loves sweet potato, introduce more variety"
+              />
+            </div>
+          </div>
         </div>
       </div>
 
@@ -179,20 +256,22 @@ export default function AIMealPlanner() {
               <div className="space-y-2">
                 {(day.meals || []).map((meal, mIdx) => (
                   <div key={mIdx} className="bg-slate-50 dark:bg-slate-800/50 rounded-lg p-2">
-                    <div className="text-xs uppercase font-bold mb-1">{meal.mealType}</div>
-                    <div className="text-sm">
-                      {(meal.items || []).map((it, iIdx) => (
-                        <span key={iIdx} className="inline-block mr-2 mb-1 badge">
-                          {it.name} ({it.cubes})
-                        </span>
-                      ))}
-                      {meal.spices?.length ? (
-                        <span className="inline-block ml-1 text-xs text-muted">
-                          • spice: {meal.spices.join(', ')}
-                        </span>
-                      ) : null}
-                    </div>
-                    <div className="flex justify-end">
+                    <div className="flex justify-between items-start">
+                      <div>
+                        <div className="text-xs uppercase font-bold mb-1">{meal.mealType}</div>
+                        <div className="text-sm">
+                          {(meal.items || []).map((it, iIdx) => (
+                            <span key={iIdx} className="inline-block mr-2 mb-1 badge">
+                              {it.name} ({it.cubes})
+                            </span>
+                          ))}
+                          {meal.spices?.length ? (
+                            <span className="inline-block ml-1 text-xs text-muted">
+                              • spice: {meal.spices.join(', ')}
+                            </span>
+                          ) : null}
+                        </div>
+                      </div>
                       <button
                         type="button"
                         className="pill"
@@ -201,6 +280,16 @@ export default function AIMealPlanner() {
                         Add to Planner
                       </button>
                     </div>
+                    {meal.texture && (
+                      <div className="mt-1 text-xs text-muted">
+                        Texture: <span className="font-semibold">{meal.texture}</span>
+                      </div>
+                    )}
+                    {meal.notes && (
+                      <div className="mt-1 text-xs text-muted italic">
+                        &quot;{meal.notes}&quot;
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>

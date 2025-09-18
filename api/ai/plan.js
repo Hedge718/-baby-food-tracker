@@ -8,7 +8,12 @@ import OpenAI from 'openai';
  *   perMealCubes: number,
  *   maxIngredients: number,   // EXACTLY this many per meal
  *   onlyInventory: boolean,
- *   inventory: [{ id, name, cubesLeft }]
+ *   inventory: [{ id, name, cubesLeft }],
+ *   preferences: {
+ *     allergies: string[], // e.g. "peanuts", "dairy"
+ *     textures: string[],  // e.g. "pureed", "mashed", "soft solids"
+ *     notes: string,       // e.g. "Loves sweet potato"
+ *   }
  * }
  */
 export default async function handler(req, res) {
@@ -34,6 +39,7 @@ export default async function handler(req, res) {
     maxIngredients = 3,
     onlyInventory = true,
     inventory = [],
+    preferences = {},
   } = body;
 
   if (!process.env.OPENAI_API_KEY) {
@@ -52,7 +58,9 @@ Schema:
         {
           "mealType": "breakfast|lunch|dinner",
           "items": [ { "name": "string", "cubes": number } ],
-          "spices": [ "string" ]
+          "spices": [ "string" ],
+          "texture": "pureed|mashed|soft solids",
+          "notes": "string"
         }
       ]
     }
@@ -62,6 +70,9 @@ Rules:
 - Use EXACTLY ${maxIngredients} ingredients per meal (no more, no less).
 - Target about ${perMealCubes} cubes per meal (total across all ingredients).
 - ${onlyInventory ? `Use ONLY these inventory items (case-insensitive): ${invNames}. Do not invent items.` : 'Prefer inventory items first.'}
+- For each meal, try to include a fruit or vegetable.
+- For variety, use different ingredients across meals and days.
+- Adhere to user preferences on allergies, textures, and notes.
 - Keep sodium low; no added sugar. No honey if under 12 months.
 - Mild spices only: cinnamon, cumin, turmeric, garlic powder, paprika.
 Return exactly one JSON object matching the schema.
@@ -73,6 +84,7 @@ Return exactly one JSON object matching the schema.
     maxIngredients,
     onlyInventory,
     inventory,
+    preferences,
     today: new Date().toISOString().slice(0, 10),
   };
 

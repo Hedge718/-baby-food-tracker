@@ -181,6 +181,9 @@ export async function addRecipe(recipeData) {
 export async function deleteRecipe(recipeId) {
   await deleteDoc(doc(db, 'recipes', recipeId));
 }
+export async function toggleRecipeFavorite(recipeId, isFavorite) {
+  await updateDoc(doc(db, 'recipes', recipeId), { isFavorite: !!isFavorite });
+}
 
 // ---------- Planner ----------
 export async function getMealPlans() {
